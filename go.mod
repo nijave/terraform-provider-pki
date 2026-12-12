@@ -9,7 +9,7 @@ require (
 	github.com/hashicorp/terraform-plugin-testing v1.16.0
 	github.com/smallstep/pkcs7 v0.2.3
 	golang.org/x/crypto v0.59.0
-	software.sslmate.com/src/go-pkcs12 v0.7.4
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 require (
