@@ -64,6 +64,6 @@ require (
 )
 
 require (
-	github.com/pavlo-v-chernykh/keystore-go/v4 v4.5.0
+	github.com/pavlo-v-chernykh/keystore-go/v4 v4.6.0
 	golang.org/x/sys v0.50.0 // indirect
 )
