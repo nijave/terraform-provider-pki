@@ -1083,3 +1083,63 @@ func TestCompareValidityRejectsANilCertificate(t *testing.T) {
 		t.Errorf("err = %v, want it to name the missing input", err)
 	}
 }
+
+func TestCompareCertificateNoDriftOnMLDSACertificate(t *testing.T) {
+	t.Parallel()
+	ca, caKey := testCA(t, nil, nil, "homelab-ca")
+	leafKey, err := GenerateKey(KeyParams{Algorithm: AlgorithmMLDSA65})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	serial, err := RandomSerial()
+	if err != nil {
+		t.Fatalf("RandomSerial: %v", err)
+	}
+	tpl := CertTemplate{
+		Subject:          NamedSubject{CommonName: "leaf-ml-dsa"}.Expand(),
+		Serial:           serial,
+		NotBefore:        now.Add(-time.Hour),
+		NotAfter:         now.Add(24 * time.Hour),
+		BasicConstraints: &BasicConstraints{CA: false, Critical: true},
+		KeyUsage:         DefaultLeafKeyUsagePtr(),
+		ExtKeyUsage:      &ExtKeyUsage{Usages: []string{"clientAuth"}},
+	}
+	certPEM, err := CreateCertificate(tpl, PublicKeyOf(leafKey), ca, caKey)
+	if err != nil {
+		t.Fatalf("CreateCertificate: %v", err)
+	}
+	actual, err := ParseCertificatePEM(certPEM)
+	if err != nil {
+		t.Fatalf("ParseCertificatePEM: %v", err)
+	}
+	drift, err := CompareCertificate(CompareInput{
+		Desired:          tpl,
+		Actual:           actual,
+		CA:               ca,
+		DesiredPublicKey: PublicKeyOf(leafKey),
+	})
+	if err != nil {
+		t.Fatalf("CompareCertificate: %v", err)
+	}
+	if len(drift) != 0 {
+		t.Errorf("CompareCertificate reported drift on an unchanged ML-DSA certificate: %v", drift)
+	}
+
+	otherKey, err := GenerateKey(KeyParams{Algorithm: AlgorithmMLDSA65})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	drift, err = CompareCertificate(CompareInput{
+		Desired:          tpl,
+		Actual:           actual,
+		CA:               ca,
+		DesiredPublicKey: PublicKeyOf(otherKey),
+	})
+	if err != nil {
+		t.Fatalf("CompareCertificate with a different key: %v", err)
+	}
+	if len(drift) == 0 {
+		t.Error("CompareCertificate reported no drift when the desired ML-DSA public key differs")
+	}
+}

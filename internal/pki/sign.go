@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -616,8 +617,23 @@ func DefaultSignatureAlgorithm(k crypto.Signer) (x509.SignatureAlgorithm, error)
 		}
 	case ed25519.PrivateKey:
 		return x509.PureEd25519, nil
+	case *mldsa.PrivateKey:
+		return mldsaDefaultSignatureAlgorithm(key.PublicKey().Parameters())
 	default:
 		return x509.UnknownSignatureAlgorithm, fmt.Errorf("unsupported signing key type %T", k)
+	}
+}
+
+func mldsaDefaultSignatureAlgorithm(params mldsa.Parameters) (x509.SignatureAlgorithm, error) {
+	switch params {
+	case mldsa.MLDSA44():
+		return x509.MLDSA44, nil
+	case mldsa.MLDSA65():
+		return x509.MLDSA65, nil
+	case mldsa.MLDSA87():
+		return x509.MLDSA87, nil
+	default:
+		return x509.UnknownSignatureAlgorithm, fmt.Errorf("unsupported ML-DSA parameter set %v", params)
 	}
 }
 
@@ -651,6 +667,8 @@ var signatureAlgorithmKeyTypes = func() map[x509.SignatureAlgorithm]x509.PublicK
 			m[a] = x509.ECDSA
 		case x509.PureEd25519:
 			m[a] = x509.Ed25519
+		case x509.MLDSA44, x509.MLDSA65, x509.MLDSA87:
+			m[a] = x509.MLDSA
 		}
 	}
 	return m
@@ -674,6 +692,20 @@ func resolveSignatureAlgorithm(requested x509.SignatureAlgorithm, signerKey cryp
 	if needs != have {
 		return x509.UnknownSignatureAlgorithm, fmt.Errorf("signature algorithm %v requires a %v signing key, but the signing key is %v", requested, needs, have)
 	}
+	if needs == x509.MLDSA {
+		// All three ML-DSA signature algorithms map to one public key family,
+		// so the family check above accepts any ML-DSA algorithm with any
+		// ML-DSA key. The parameter set itself must match exactly.
+		def, err := DefaultSignatureAlgorithm(signerKey)
+		if err != nil {
+			return x509.UnknownSignatureAlgorithm, err
+		}
+		if requested != def {
+			return x509.UnknownSignatureAlgorithm, fmt.Errorf(
+				"signature algorithm %v requires a signing key of the same ML-DSA parameter set, but the signing key is %v",
+				requested, def)
+		}
+	}
 	return requested, nil
 }
 
@@ -686,6 +718,8 @@ func publicKeyAlgorithmOf(k crypto.Signer) (x509.PublicKeyAlgorithm, error) {
 		return x509.ECDSA, nil
 	case ed25519.PrivateKey:
 		return x509.Ed25519, nil
+	case *mldsa.PrivateKey:
+		return x509.MLDSA, nil
 	default:
 		return x509.UnknownPublicKeyAlgorithm, fmt.Errorf("unsupported signing key type %T", k)
 	}

@@ -5,12 +5,14 @@ package pki
 import (
 	"bytes"
 	"crypto"
+	"crypto/mldsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
 	"math/big"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -619,6 +621,9 @@ func TestDefaultSignatureAlgorithm(t *testing.T) {
 		{KeyParams{Algorithm: AlgorithmECDSA, ECDSACurve: "P384"}, x509.ECDSAWithSHA384},
 		{KeyParams{Algorithm: AlgorithmECDSA, ECDSACurve: "P521"}, x509.ECDSAWithSHA512},
 		{KeyParams{Algorithm: AlgorithmED25519}, x509.PureEd25519},
+		{KeyParams{Algorithm: AlgorithmMLDSA44}, x509.MLDSA44},
+		{KeyParams{Algorithm: AlgorithmMLDSA65}, x509.MLDSA65},
+		{KeyParams{Algorithm: AlgorithmMLDSA87}, x509.MLDSA87},
 	} {
 		k, err := GenerateKey(tc.params)
 		if err != nil {
@@ -1326,6 +1331,244 @@ func TestCreateCertificateRejectsInsecureSignatureAlgorithms(t *testing.T) {
 // and oids.go's vocabulary in step. The map derives its domain from
 // signatureAlgorithmValues, so an algorithm added there but left unclassified
 // would be silently rejected at issuance rather than reported as a gap.
+func TestResolveSignatureAlgorithmRejectsMLDSAParameterMismatch(t *testing.T) {
+	t.Parallel()
+	key65, err := GenerateKey(KeyParams{Algorithm: AlgorithmMLDSA65})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	keyEC, err := GenerateKey(KeyParams{Algorithm: AlgorithmECDSA})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	keyRSA, err := GenerateKey(KeyParams{Algorithm: AlgorithmRSA})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		requested x509.SignatureAlgorithm
+		key       crypto.Signer
+		want      string
+	}{
+		{
+			name:      "ML-DSA-44 signature with ML-DSA-65 key",
+			requested: x509.MLDSA44,
+			key:       key65,
+			want:      "signature algorithm ML-DSA-44 requires a signing key of the same ML-DSA parameter set, but the signing key is ML-DSA-65",
+		},
+		{
+			name:      "ML-DSA-87 signature with ML-DSA-65 key",
+			requested: x509.MLDSA87,
+			key:       key65,
+			want:      "signature algorithm ML-DSA-87 requires a signing key of the same ML-DSA parameter set, but the signing key is ML-DSA-65",
+		},
+		{
+			name:      "ML-DSA-65 signature with ECDSA key",
+			requested: x509.MLDSA65,
+			key:       keyEC,
+			want:      "requires a ML-DSA signing key, but the signing key is ECDSA",
+		},
+		{
+			name:      "RSA signature with ML-DSA-65 key",
+			requested: x509.SHA256WithRSA,
+			key:       key65,
+			want:      "requires a RSA signing key, but the signing key is ML-DSA",
+		},
+		{
+			name:      "ML-DSA-44 signature with RSA key",
+			requested: x509.MLDSA44,
+			key:       keyRSA,
+			want:      "requires a ML-DSA signing key, but the signing key is RSA",
+		},
+	} {
+		if _, err := resolveSignatureAlgorithm(tc.requested, tc.key); err == nil {
+			t.Errorf("%s: resolveSignatureAlgorithm returned nil error", tc.name)
+		} else if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %q, want it to contain %q", tc.name, err, tc.want)
+		}
+	}
+
+	// The matching parameter set is accepted, both as requested and as default.
+	if got, err := resolveSignatureAlgorithm(x509.MLDSA65, key65); err != nil || got != x509.MLDSA65 {
+		t.Errorf("resolveSignatureAlgorithm(ML-DSA-65, ML-DSA-65 key) = %v, %v; want ML-DSA-65, nil", got, err)
+	}
+	if got, err := resolveSignatureAlgorithm(x509.UnknownSignatureAlgorithm, key65); err != nil || got != x509.MLDSA65 {
+		t.Errorf("resolveSignatureAlgorithm(default, ML-DSA-65 key) = %v, %v; want ML-DSA-65, nil", got, err)
+	}
+}
+
+func TestCreateCertificateMLDSAChain(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+
+	makeCA := func(t *testing.T, alg Algorithm, cn string) (*x509.Certificate, crypto.Signer) {
+		t.Helper()
+		key, err := GenerateKey(KeyParams{Algorithm: alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", alg, err)
+		}
+		serial, err := RandomSerial()
+		if err != nil {
+			t.Fatalf("RandomSerial: %v", err)
+		}
+		certPEM, err := CreateCertificate(CertTemplate{
+			Subject:          NamedSubject{CommonName: cn}.Expand(),
+			Serial:           serial,
+			NotBefore:        now.Add(-time.Hour),
+			NotAfter:         now.Add(24 * time.Hour),
+			BasicConstraints: &BasicConstraints{CA: true, Critical: true},
+			KeyUsage:         DefaultCAKeyUsagePtr(),
+		}, PublicKeyOf(key), nil, key)
+		if err != nil {
+			t.Fatalf("CreateCertificate(%s): %v", alg, err)
+		}
+		cert, err := ParseCertificatePEM(certPEM)
+		if err != nil {
+			t.Fatalf("ParseCertificatePEM(%s): %v", alg, err)
+		}
+		return cert, key
+	}
+
+	makeLeaf := func(t *testing.T, alg Algorithm, ca *x509.Certificate, caKey crypto.Signer) (*x509.Certificate, crypto.Signer) {
+		t.Helper()
+		key, err := GenerateKey(KeyParams{Algorithm: alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", alg, err)
+		}
+		serial, err := RandomSerial()
+		if err != nil {
+			t.Fatalf("RandomSerial: %v", err)
+		}
+		certPEM, err := CreateCertificate(CertTemplate{
+			Subject:          NamedSubject{CommonName: "leaf-" + string(alg)}.Expand(),
+			Serial:           serial,
+			NotBefore:        now.Add(-time.Hour),
+			NotAfter:         now.Add(24 * time.Hour),
+			BasicConstraints: &BasicConstraints{CA: false, Critical: true},
+			KeyUsage:         DefaultLeafKeyUsagePtr(),
+		}, PublicKeyOf(key), ca, caKey)
+		if err != nil {
+			t.Fatalf("CreateCertificate(leaf %s): %v", alg, err)
+		}
+		cert, err := ParseCertificatePEM(certPEM)
+		if err != nil {
+			t.Fatalf("ParseCertificatePEM(leaf %s): %v", alg, err)
+		}
+		return cert, key
+	}
+
+	mlCA, mlCAKey := makeCA(t, AlgorithmMLDSA65, "ml-ca")
+	if mlCA.SignatureAlgorithm != x509.MLDSA65 {
+		t.Fatalf("ML-DSA CA signature algorithm = %v, want ML-DSA-65", mlCA.SignatureAlgorithm)
+	}
+	if mlCA.PublicKeyAlgorithm != x509.MLDSA {
+		t.Fatalf("ML-DSA CA public key algorithm = %v, want ML-DSA", mlCA.PublicKeyAlgorithm)
+	}
+	if got, ok := mlCA.PublicKey.(*mldsa.PublicKey); !ok || got.Parameters() != mldsa.MLDSA65() {
+		t.Fatalf("ML-DSA CA public key = %T, want *mldsa.PublicKey ML-DSA-65", mlCA.PublicKey)
+	}
+	if err := mlCA.CheckSignatureFrom(mlCA); err != nil {
+		t.Fatalf("ML-DSA self-signed CA does not verify: %v", err)
+	}
+	if !bytes.Equal(mlCA.SubjectKeyId, keyIDOf(t, mlCA.PublicKey)) {
+		t.Error("ML-DSA CA subjectKeyIdentifier does not match the key identifier of its public key")
+	}
+
+	// Mixed chains: PQ CA with classical leaf, classical CA with PQ leaf, PQ CA with PQ leaf.
+	ecCA, ecCAKey := testCA(t, nil, nil, "ec-ca")
+	for _, tc := range []struct {
+		name string
+		alg  Algorithm
+		ca   *x509.Certificate
+		key  crypto.Signer
+	}{
+		{"ML-DSA CA issues ECDSA leaf", AlgorithmECDSA, mlCA, mlCAKey},
+		{"ECDSA CA issues ML-DSA-44 leaf", AlgorithmMLDSA44, ecCA, ecCAKey},
+		{"ML-DSA CA issues ML-DSA-87 leaf", AlgorithmMLDSA87, mlCA, mlCAKey},
+	} {
+		leaf, _ := makeLeaf(t, tc.alg, tc.ca, tc.key)
+		if err := leaf.CheckSignatureFrom(tc.ca); err != nil {
+			t.Errorf("%s: leaf does not verify against CA: %v", tc.name, err)
+		}
+		if got, err := PublicKeyAlgorithm(leaf.PublicKey); err != nil || got != tc.alg {
+			t.Errorf("%s: leaf PublicKeyAlgorithm = %q, %v; want %q", tc.name, got, err, tc.alg)
+		}
+	}
+
+	// openssl agrees with the generated ML-DSA chain.
+	bin := requireOpenSSL(t)
+	dir := t.TempDir()
+	caPath := filepath.Join(dir, "ca.pem")
+	leafPath := filepath.Join(dir, "leaf.pem")
+	leaf, _ := makeLeaf(t, AlgorithmMLDSA44, mlCA, mlCAKey)
+	if err := os.WriteFile(caPath, EncodeCertificatePEM(mlCA.Raw), 0o600); err != nil {
+		t.Fatalf("writing CA PEM: %v", err)
+	}
+	if err := os.WriteFile(leafPath, EncodeCertificatePEM(leaf.Raw), 0o600); err != nil {
+		t.Fatalf("writing leaf PEM: %v", err)
+	}
+	if out, err := exec.Command(bin, "verify", "-CAfile", caPath, leafPath).CombinedOutput(); err != nil {
+		t.Errorf("openssl verify rejected the ML-DSA chain: %v\n%s", err, out)
+	}
+	text := opensslText(t, EncodeCertificatePEM(leaf.Raw))
+	for _, want := range []string{"Signature Algorithm: ML-DSA-65", "Public Key Algorithm: ML-DSA-44"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("openssl x509 -text output does not contain %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestCreateCertRequestMLDSA(t *testing.T) {
+	t.Parallel()
+	for _, alg := range []Algorithm{AlgorithmMLDSA44, AlgorithmMLDSA65, AlgorithmMLDSA87} {
+		key, err := GenerateKey(KeyParams{Algorithm: alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", alg, err)
+		}
+		pemBytes, err := CreateCertRequest(key, CertRequestTemplate{
+			Subject: NamedSubject{CommonName: "ml-dsa-request"}.Expand(),
+		})
+		if err != nil {
+			t.Fatalf("CreateCertRequest(%s): %v", alg, err)
+		}
+		csr, err := ParseCertRequestPEM(pemBytes)
+		if err != nil {
+			t.Fatalf("ParseCertRequestPEM(%s): %v", alg, err)
+		}
+		if csr.PublicKeyAlgorithm != x509.MLDSA {
+			t.Errorf("%s: CSR public key algorithm = %v, want ML-DSA", alg, csr.PublicKeyAlgorithm)
+		}
+		want, err := DefaultSignatureAlgorithm(key)
+		if err != nil {
+			t.Fatalf("DefaultSignatureAlgorithm(%s): %v", alg, err)
+		}
+		if csr.SignatureAlgorithm != want {
+			t.Errorf("%s: CSR signature algorithm = %v, want %v", alg, csr.SignatureAlgorithm, want)
+		}
+		got, err := PublicKeyAlgorithm(csr.PublicKey)
+		if err != nil || got != alg {
+			t.Errorf("%s: PublicKeyAlgorithm(csr.PublicKey) = %q, %v; want %q", alg, got, err, alg)
+		}
+	}
+
+	key, err := GenerateKey(KeyParams{Algorithm: AlgorithmMLDSA65})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	csrPEM, err := CreateCertRequest(key, CertRequestTemplate{
+		Subject: NamedSubject{CommonName: "ml-dsa-request"}.Expand(),
+	})
+	if err != nil {
+		t.Fatalf("CreateCertRequest: %v", err)
+	}
+	out := opensslRun(t, csrPEM, "req", "-noout", "-verify")
+	if !strings.Contains(out, "verify OK") {
+		t.Errorf("openssl req -verify did not confirm the ML-DSA CSR signature:\n%s", out)
+	}
+}
+
 func TestSignatureAlgorithmKeyTypesCoversEveryOfferedAlgorithm(t *testing.T) {
 	t.Parallel()
 	for _, name := range SignatureAlgorithmNames() {
