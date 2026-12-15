@@ -4,6 +4,7 @@ package pki
 
 import (
 	"bytes"
+	"crypto/mldsa"
 	"crypto/x509"
 	"strings"
 	"testing"
@@ -327,5 +328,47 @@ func TestEncodeJKSKeyedBundleIsDeterministicWithPinnedRand(t *testing.T) {
 	}
 	if !bytes.Equal(first, second) {
 		t.Fatalf("two keyed encodes with the same pinned rand differ: %d bytes vs %d bytes", len(first), len(second))
+	}
+}
+
+func TestEncodeJKSWithMLDSAPrivateKeyEntry(t *testing.T) {
+	t.Parallel()
+	leaf, key, ca := testLeafWithAlgorithm(t, AlgorithmMLDSA65)
+
+	out, err := EncodeBundle(BundleInput{
+		Format: FormatJKS, Certificate: leaf, PrivateKey: key,
+		Chain: []*x509.Certificate{ca}, Password: testPassword, FriendlyName: "leaf",
+	})
+	if err != nil {
+		t.Fatalf("EncodeBundle: %v", err)
+	}
+
+	ks := keystore.New()
+	if err := ks.Load(bytes.NewReader(out), []byte(testPassword)); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	entry, err := ks.GetPrivateKeyEntry("leaf", []byte(testPassword))
+	if err != nil {
+		t.Fatalf("GetPrivateKeyEntry: %v", err)
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(entry.PrivateKey)
+	if err != nil {
+		t.Fatalf("stored private key is not valid PKCS#8: %v", err)
+	}
+	mldsaKey, ok := parsed.(*mldsa.PrivateKey)
+	if !ok {
+		t.Fatalf("stored private key is %T, want *mldsa.PrivateKey", parsed)
+	}
+	want, ok := key.(*mldsa.PrivateKey)
+	if !ok {
+		t.Fatalf("test key is %T, want *mldsa.PrivateKey", key)
+	}
+	if !mldsaKey.Equal(want) {
+		t.Error("stored ML-DSA private key does not equal the input key")
+	}
+
+	text := keytoolList(t, out, testPassword)
+	if !strings.Contains(text, "leaf") || !strings.Contains(text, "PrivateKeyEntry") {
+		t.Errorf("keytool -list does not report the ML-DSA PrivateKeyEntry:\n%s", text)
 	}
 }

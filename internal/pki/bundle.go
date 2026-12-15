@@ -344,8 +344,8 @@ func encodePKCS12(in BundleInput) ([]byte, error) {
 		return nil, fmt.Errorf("pkcs12 bundle private key does not match the certificate's public key: point private_key_pem and certificate_pem at the same device's key pair")
 	}
 
-	// go-pkcs12 accepts a crypto.Signer for RSA, ECDSA, and Ed25519 alike, so
-	// there is no PKCS#8 conversion here. That is only the jks path.
+	// go-pkcs12 accepts a crypto.Signer for RSA, ECDSA, Ed25519, and ML-DSA
+	// alike, so there is no PKCS#8 conversion here. That is only the jks path.
 	//
 	// FriendlyName is not applied on this branch. go-pkcs12 v0.7.3's
 	// Encoder.Encode sets only the localKeyId attribute and exposes no way to
