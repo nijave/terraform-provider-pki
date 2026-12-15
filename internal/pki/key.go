@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -27,6 +28,10 @@ const (
 	AlgorithmRSA     Algorithm = "RSA"
 	AlgorithmECDSA   Algorithm = "ECDSA"
 	AlgorithmED25519 Algorithm = "ED25519"
+
+	AlgorithmMLDSA44 Algorithm = "ML-DSA-44"
+	AlgorithmMLDSA65 Algorithm = "ML-DSA-65"
+	AlgorithmMLDSA87 Algorithm = "ML-DSA-87"
 )
 
 // minRSABits is the floor for generated RSA keys. 2048 is the NIST and
@@ -42,6 +47,38 @@ type KeyParams struct {
 	Algorithm  Algorithm
 	RSABits    int
 	ECDSACurve string
+}
+
+// mldsaParametersFor maps an Algorithm constant to the crypto/mldsa parameter
+// set it names. The second return value is false for any algorithm that is
+// not one of the three ML-DSA parameter sets.
+func mldsaParametersFor(alg Algorithm) (mldsa.Parameters, bool) {
+	switch alg {
+	case AlgorithmMLDSA44:
+		return mldsa.MLDSA44(), true
+	case AlgorithmMLDSA65:
+		return mldsa.MLDSA65(), true
+	case AlgorithmMLDSA87:
+		return mldsa.MLDSA87(), true
+	default:
+		var zero mldsa.Parameters
+		return zero, false
+	}
+}
+
+// mldsaAlgorithmFor is the reverse of mldsaParametersFor: it maps a
+// crypto/mldsa parameter set back to the provider's canonical Algorithm name.
+func mldsaAlgorithmFor(params mldsa.Parameters) (Algorithm, bool) {
+	switch params {
+	case mldsa.MLDSA44():
+		return AlgorithmMLDSA44, true
+	case mldsa.MLDSA65():
+		return AlgorithmMLDSA65, true
+	case mldsa.MLDSA87():
+		return AlgorithmMLDSA87, true
+	default:
+		return "", false
+	}
 }
 
 // curveByName maps the schema's curve names to Go's elliptic.Curve values.
@@ -124,6 +161,16 @@ func GenerateKey(p KeyParams) (crypto.Signer, error) {
 		}
 		return priv, nil
 
+	case AlgorithmMLDSA44, AlgorithmMLDSA65, AlgorithmMLDSA87:
+		if p.RSABits != 0 {
+			return nil, fmt.Errorf("rsa_bits is not valid for algorithm %s", p.Algorithm)
+		}
+		if p.ECDSACurve != "" {
+			return nil, fmt.Errorf("ecdsa_curve is not valid for algorithm %s", p.Algorithm)
+		}
+		params, _ := mldsaParametersFor(p.Algorithm)
+		return mldsa.GenerateKey(params)
+
 	default:
 		return nil, fmt.Errorf("unknown key algorithm %q", p.Algorithm)
 	}
@@ -144,6 +191,12 @@ func DescribeKey(k crypto.Signer) (KeyParams, error) {
 		return KeyParams{Algorithm: AlgorithmECDSA, ECDSACurve: name}, nil
 	case ed25519.PrivateKey:
 		return KeyParams{Algorithm: AlgorithmED25519}, nil
+	case *mldsa.PrivateKey:
+		alg, ok := mldsaAlgorithmFor(key.PublicKey().Parameters())
+		if !ok {
+			return KeyParams{}, fmt.Errorf("unsupported ML-DSA parameter set %v", key.PublicKey().Parameters())
+		}
+		return KeyParams{Algorithm: alg}, nil
 	default:
 		return KeyParams{}, fmt.Errorf("unsupported private key type %T", k)
 	}
@@ -172,6 +225,13 @@ func PublicKeyAlgorithm(pub crypto.PublicKey) (Algorithm, error) {
 		return AlgorithmECDSA, nil
 	case ed25519.PublicKey:
 		return AlgorithmED25519, nil
+	case *mldsa.PublicKey:
+		mlKey := pub.(*mldsa.PublicKey)
+		alg, ok := mldsaAlgorithmFor(mlKey.Parameters())
+		if !ok {
+			return "", fmt.Errorf("unsupported ML-DSA parameter set %v", mlKey.Parameters())
+		}
+		return alg, nil
 	default:
 		return "", fmt.Errorf("unsupported public key type %T", pub)
 	}
@@ -266,6 +326,8 @@ func EncodePrivateKeyPEM(k crypto.Signer) ([]byte, error) {
 			return nil, fmt.Errorf("marshaling ed25519 private key: %w", err)
 		}
 		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
+	case *mldsa.PrivateKey:
+		return EncodePrivateKeyPKCS8PEM(key)
 	default:
 		return nil, fmt.Errorf("unsupported private key type %T", k)
 	}
