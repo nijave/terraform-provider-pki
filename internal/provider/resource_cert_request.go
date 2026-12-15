@@ -82,8 +82,9 @@ func (r *certRequestResource) Schema(_ context.Context, _ resource.SchemaRequest
 				MarkdownDescription: "The signature algorithm, one of " +
 					quotedList(pki.SignatureAlgorithmNames()) + ". When omitted, the conventional " +
 					"algorithm for the key is chosen: SHA-256 with RSA, Ed25519's pure algorithm, " +
-					"and for ECDSA the hash matched to the curve's field size (P-256 to SHA-256, " +
-					"P-384 to SHA-384, P-521 to SHA-512). The resolved name is written back to " +
+					"for ECDSA the hash matched to the curve's field size (P-256 to SHA-256, " +
+					"P-384 to SHA-384, P-521 to SHA-512), and for ML-DSA the key's parameter set " +
+					"(ML-DSA-44, ML-DSA-65, or ML-DSA-87). The resolved name is written back to " +
 					"state. Changing this value replaces the request.",
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),

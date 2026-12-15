@@ -148,8 +148,9 @@ func (d *certificateDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 					"practice — RFC 5280 recommends but does not require it.",
 			},
 			"public_key_algorithm": schema.StringAttribute{
-				Computed:            true,
-				MarkdownDescription: "The public key's algorithm: `RSA`, `ECDSA`, or `ED25519`.",
+				Computed: true,
+				MarkdownDescription: "The public key's algorithm: `RSA`, `ECDSA`, `ED25519`, " +
+					"`ML-DSA-44`, `ML-DSA-65`, or `ML-DSA-87`.",
 			},
 			"public_key_pem": schema.StringAttribute{
 				Computed:            true,

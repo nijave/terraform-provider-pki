@@ -51,7 +51,7 @@ resource "pki_certificate" "device" {
 
 ### Read-Only
 
-- `public_key_algorithm` (String) The public key's algorithm: `RSA`, `ECDSA`, or `ED25519`.
+- `public_key_algorithm` (String) The public key's algorithm: `RSA`, `ECDSA`, `ED25519`, `ML-DSA-44`, `ML-DSA-65`, or `ML-DSA-87`.
 - `public_key_pem` (String) The CSR's public key, PKIX-encoded (`PUBLIC KEY`).
 - `requested_extensions` (Attributes List) Every extension the CSR carries, in declaration order, including the SAN. Each is reported unparsed — as its OID, criticality, and the raw base64 of its `extnValue` — so nothing is lost to a parser this data source does not have, and a caller can see extensions the typed `san` block does not surface. (see [below for nested schema](#nestedatt--requested_extensions))
 - `san` (Attributes) The `subjectAltName` extension, decoded into its four GeneralName types. Null when the CSR carries no subjectAltName. (see [below for nested schema](#nestedatt--san))

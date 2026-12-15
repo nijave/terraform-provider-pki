@@ -419,3 +419,56 @@ output "leaf_pem" { value = pki_certificate.leaf.certificate_pem }
 		}},
 	})
 }
+
+func TestAccCertificateMLDSA(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		TerraformVersionChecks:   testAccVersionChecks,
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "pki_private_key" "ca" {
+  algorithm = "ML-DSA-65"
+}
+
+resource "pki_certificate_authority" "root" {
+  private_key_pem = pki_private_key.ca.private_key_pem
+  validity        = "87600h"
+  subject { common_name = "ml-dsa-root" }
+}
+
+resource "pki_private_key" "leaf" {
+  algorithm = "ML-DSA-44"
+}
+
+resource "pki_cert_request" "leaf" {
+  private_key_pem = pki_private_key.leaf.private_key_pem
+  subject { common_name = "ml-dsa-leaf" }
+}
+
+resource "pki_certificate" "leaf" {
+  ca_certificate_pem = pki_certificate_authority.root.certificate_pem
+  ca_private_key_pem = pki_private_key.ca.private_key_pem
+  csr_pem            = pki_cert_request.leaf.cert_request_pem
+  validity           = "8760h"
+  key_usage { usages = ["digitalSignature"] }
+}
+
+data "pki_certificate" "leaf" {
+  content_pem = pki_certificate.leaf.certificate_pem
+}
+`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("pki_certificate.leaf",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("data.pki_certificate.leaf",
+					tfjsonpath.New("public_key_algorithm"), knownvalue.StringExact("ML-DSA-44")),
+				statecheck.ExpectKnownValue("data.pki_certificate.leaf",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+			},
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+			},
+		}},
+	})
+}

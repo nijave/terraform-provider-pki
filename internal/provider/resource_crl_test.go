@@ -389,3 +389,45 @@ resource "pki_crl" "test" {
 		})
 	}
 }
+
+func TestAccCRLMLDSA(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		TerraformVersionChecks:   testAccVersionChecks,
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "pki_private_key" "ca" {
+  algorithm = "ML-DSA-65"
+}
+
+resource "pki_certificate_authority" "root" {
+  private_key_pem = pki_private_key.ca.private_key_pem
+  validity        = "87600h"
+  subject { common_name = "ml-dsa-root" }
+  key_usage { usages = ["keyCertSign", "crlSign"] }
+}
+
+resource "pki_crl" "test" {
+  ca_certificate_pem = pki_certificate_authority.root.certificate_pem
+  ca_private_key_pem = pki_private_key.ca.private_key_pem
+  next_update        = "168h"
+  revoked {
+    serial_number = "0x2001"
+    reason        = "keyCompromise"
+    revoked_at    = "2026-06-01T00:00:00Z"
+  }
+}
+`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("pki_crl.test",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("pki_crl.test", tfjsonpath.New("crl_pem"),
+					knownvalue.StringRegexp(regexp.MustCompile(`^-----BEGIN X509 CRL-----`))),
+			},
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+			},
+		}},
+	})
+}

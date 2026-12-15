@@ -63,7 +63,7 @@ output "ca_expires" {
 - `name_constraints` (Attributes) The `nameConstraints` extension (RFC 5280 4.2.1.10), decoded. Null when the extension is absent. (see [below for nested schema](#nestedatt--name_constraints))
 - `not_after` (String) The certificate's `notAfter`, RFC 3339 timestamp.
 - `not_before` (String) The certificate's `notBefore`, RFC 3339 timestamp.
-- `public_key_algorithm` (String) The public key's algorithm: `RSA`, `ECDSA`, or `ED25519`.
+- `public_key_algorithm` (String) The public key's algorithm: `RSA`, `ECDSA`, `ED25519`, `ML-DSA-44`, `ML-DSA-65`, or `ML-DSA-87`.
 - `public_key_fingerprint_sha256` (String) The SHA-256 fingerprint of the certificate's **public key** in OpenSSH form (`SHA256:base64`, matching `pki_private_key`'s `fingerprint_sha256`). This is **not** the certificate fingerprint: it identifies the key, not the certificate that carries it. See `fingerprint_sha256` for the certificate's own identity.
 - `public_key_pem` (String) The certificate's public key, PKIX-encoded (`PUBLIC KEY`).
 - `san` (Attributes) The `subjectAltName` extension, decoded into its four GeneralName types. Null when the certificate carries no subjectAltName. (see [below for nested schema](#nestedatt--san))
