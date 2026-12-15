@@ -15,10 +15,38 @@ import (
 
 const testPassword = "password" // matches engine.py's default p12_password
 
+func TestEncodePKCS12MLDSAIsReadableByOpenSSLAndKeytool(t *testing.T) {
+	t.Parallel()
+	leaf, key, ca := testLeafWithAlgorithm(t, AlgorithmMLDSA65)
+
+	out, err := EncodeBundle(BundleInput{
+		Format:      FormatPKCS12,
+		Certificate: leaf,
+		PrivateKey:  key,
+		Chain:       []*x509.Certificate{ca},
+		Password:    testPassword,
+	})
+	if err != nil {
+		t.Fatalf("EncodeBundle: %v", err)
+	}
+
+	nodes := opensslRun(t, out, "pkcs12", "-nodes", "-passin", "pass:"+testPassword)
+	for _, want := range []string{"BEGIN PRIVATE KEY", "BEGIN CERTIFICATE"} {
+		if !strings.Contains(nodes, want) {
+			t.Errorf("openssl pkcs12 -nodes output does not contain %q:\n%s", want, nodes)
+		}
+	}
+
+	text := keytoolList(t, out, testPassword)
+	if !strings.Contains(text, "PrivateKeyEntry") {
+		t.Errorf("keytool -list does not report a PrivateKeyEntry for the ML-DSA PKCS#12 bundle:\n%s", text)
+	}
+}
+
 func TestEncodePKCS12RoundTripsAllKeyAlgorithms(t *testing.T) {
 	t.Parallel()
-	// Spec section 10 requires all three algorithms, with and without a chain.
-	for _, alg := range []Algorithm{AlgorithmRSA, AlgorithmECDSA, AlgorithmED25519} {
+	// Spec section 10 requires every supported algorithm, with and without a chain.
+	for _, alg := range []Algorithm{AlgorithmRSA, AlgorithmECDSA, AlgorithmED25519, AlgorithmMLDSA44, AlgorithmMLDSA65, AlgorithmMLDSA87} {
 		for _, withChain := range []bool{false, true} {
 			leaf, key, ca := testLeafWithAlgorithm(t, alg)
 			in := BundleInput{

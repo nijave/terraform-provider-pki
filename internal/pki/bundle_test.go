@@ -385,3 +385,24 @@ func TestFormatIsText(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeBundlePKCS7WithMLDSACertificate(t *testing.T) {
+	t.Parallel()
+	leaf, _, ca := testLeafWithAlgorithm(t, AlgorithmMLDSA44)
+
+	out, err := EncodeBundle(BundleInput{
+		Format:      FormatPKCS7,
+		Certificate: leaf,
+		Chain:       []*x509.Certificate{ca},
+	})
+	if err != nil {
+		t.Fatalf("EncodeBundle: %v", err)
+	}
+	p7, err := pkcs7.Parse(out)
+	if err != nil {
+		t.Fatalf("emitted PKCS#7 does not parse: %v", err)
+	}
+	if len(p7.Certificates) != 2 || !bytes.Equal(p7.Certificates[0].Raw, leaf.Raw) || !bytes.Equal(p7.Certificates[1].Raw, ca.Raw) {
+		t.Fatalf("PKCS#7 does not carry the ML-DSA leaf and CA certificates in order")
+	}
+}
