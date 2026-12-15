@@ -11,7 +11,7 @@ as PEM strings.
   The floor is 1.11 because `pki_bundle`'s `password_wo` is a [write-only
   attribute](https://opentofu.org/docs/main/language/resources/syntax/#write-only-attributes),
   which requires 1.11+.
-- Go >= 1.25 to build.
+- Go >= 1.27 to build.
 
 ## Why this provider exists
 

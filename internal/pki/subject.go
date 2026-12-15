@@ -389,11 +389,13 @@ func ParseSubjectDER(der []byte) (Subject, error) {
 				// byte-exactness failure this parser exists to prevent. DER
 				// forbids constructed strings outright (X.690 8.21.6, 10.2).
 				//
-				// crypto/x509 rejects the tag before RawSubject is ever
-				// populated ("x509: invalid RDNSequence: invalid attribute
-				// value: unsupported string type: 44"), so no certificate can
-				// reach here carrying one. This is defence in depth on an
-				// exported parser that callers may hand DER from anywhere. See
+				// crypto/x509 used to reject the tag before RawSubject was ever populated
+				// ("x509: invalid RDNSequence: invalid attribute value: unsupported
+				// string type: 44"), but since Go 1.27 it parses a wider range of
+				// attribute value types and hands unrecognized ones through as
+				// asn1.RawValue, so a certificate CAN now reach here carrying one.
+				// This check is therefore the only guard, not defence in depth, on
+				// an exported parser that callers may hand DER from anywhere. See
 				// TestParseSubjectDERRejectsConstructedStrings.
 				return Subject{}, fmt.Errorf("subject RDN %d attribute %d (%s): ASN.1 string tag %d is constructed; only primitive DER string encodings are supported",
 					i, j, FormatOID(atv.Type), atv.Value.Tag)
