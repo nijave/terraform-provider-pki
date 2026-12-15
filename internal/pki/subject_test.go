@@ -560,12 +560,15 @@ func TestParseSubjectDERFlattensMultiValuedRDNs(t *testing.T) {
 // bit set) rather than primitive, holding the value split into primitive
 // fragments the way BER permits.
 //
-// It has to be built by hand, because crypto/x509 refuses the tag before
-// RawSubject is ever populated -- the sub-test below proves that, and is what
-// makes this defence in depth rather than a live bug. Without the check,
-// ParseSubjectDER takes the fragments' own tag and length bytes for content: the
-// DN "parses" to a value containing raw ASN.1 headers and re-encodes to bytes
-// that match neither the input nor any valid DN.
+// It has to be built by hand, because crypto/x509 refused the tag through
+// Go 1.26, before RawSubject was ever populated. Since Go 1.27 it parses a
+// wider range of pkix.AttributeTypeAndValue.Value types and keeps unrecognized
+// ones as asn1.RawValue, so such a DN now round-trips through x509 untouched --
+// the sub-test below pins that flip. ParseSubjectDER's own check is therefore
+// the only guard, not defence in depth: without it, ParseSubjectDER takes the
+// fragments' own tag and length bytes for content: the DN "parses" to a value
+// containing raw ASN.1 headers and re-encodes to bytes that match neither the
+// input nor any valid DN.
 func TestParseSubjectDERRejectsConstructedStrings(t *testing.T) {
 	t.Parallel()
 
@@ -610,12 +613,13 @@ func TestParseSubjectDERRejectsConstructedStrings(t *testing.T) {
 		t.Errorf("error = %q, want one naming the constructed tag", err)
 	}
 
-	// The unreachability half of the claim: a certificate cannot deliver this
-	// DN, because crypto/x509 rejects the tag while parsing the name. If a
-	// future Go release starts accepting it, the check above stops being
-	// defence in depth and starts being the only thing standing there -- so
-	// pin it rather than asserting it in a comment.
-	t.Run("crypto/x509 rejects it first", func(t *testing.T) {
+	// The flip half of the claim: through Go 1.26 a certificate could not
+	// deliver this DN, because crypto/x509 rejected the tag while parsing the
+	// name. Go 1.27 stopped rejecting it (it now parses unrecognized attribute
+	// value types into asn1.RawValue), so the check above stops being defence
+	// in depth and IS the only thing standing there. Pin the flip so a future
+	// change in either direction is noticed.
+	t.Run("crypto/x509 no longer rejects it since Go 1.27", func(t *testing.T) {
 		t.Parallel()
 		k, err := GenerateKey(KeyParams{Algorithm: AlgorithmECDSA})
 		if err != nil {
@@ -633,8 +637,12 @@ func TestParseSubjectDERRejectsConstructedStrings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateCertificate with a constructed-string subject: %v", err)
 		}
-		if _, err := x509.ParseCertificate(certDER); err == nil {
-			t.Error("crypto/x509 parsed a certificate whose subject holds a constructed string; ParseSubjectDER's check is now the only guard")
+		cert, err := x509.ParseCertificate(certDER)
+		if err != nil {
+			t.Fatalf("crypto/x509 started rejecting the constructed string again: %v", err)
+		}
+		if !bytes.Equal(cert.RawSubject, der) {
+			t.Errorf("x509 re-encoded the constructed-string subject:\n got % x\nwant % x", cert.RawSubject, der)
 		}
 	})
 }

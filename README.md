@@ -61,7 +61,7 @@ The [provider documentation](docs/index.md) lists all resources, data sources, a
 ## Requirements
 
 - OpenTofu >= 1.11 (primary target, what CI tests) or Terraform >= 1.11
-- Go >= 1.25 to build
+- Go >= 1.27 to build
 
 ## License
 
