@@ -28,6 +28,29 @@ closes those gaps:
 | No per-extension criticality control | every extension block has `critical` |
 | No `basicConstraints` `pathLen` | `basic_constraints { path_len }` |
 
+## Post-quantum readiness
+
+The provider currently supports classical algorithms only: RSA, ECDSA, and
+Ed25519. It has no post-quantum key or signature support yet.
+
+Gaps and roadmap:
+
+- **ML-DSA (FIPS 204 / RFC 9881)** — keys, certificates, CSRs, and CRLs for
+  ML-DSA-44/65/87. Go 1.27 added `crypto/mldsa` and ML-DSA support in
+  `crypto/x509`, which unblocks this work.
+- **ML-DSA OpenSSH output** — public-key and fingerprint formats for ML-DSA keys.
+- **Bundle interoperability** — PKCS#12, JKS, and PKCS#7 output verified for
+  post-quantum keys.
+- **SLH-DSA (FIPS 205 / RFC 9909)** — not supported by Go's `crypto/x509`;
+  requires separate implementation work.
+- **Composite ML-DSA (RFC 10073)** — not supported by Go's `crypto/x509`;
+  requires separate implementation work.
+- **ML-KEM** — out of scope: it is a key-establishment mechanism, not a
+  certificate key type.
+
+Motivation: NIST IR 8547 deprecates quantum-vulnerable algorithms (RSA, ECDSA,
+EdDSA, DH) after 2030 and disallows them under NIST standards after 2035.
+
 ## License
 
 GPL-3.0-or-later. Every dependency is GPL-compatible (MPL-2.0, BSD-3-Clause,
