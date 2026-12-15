@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -15,6 +16,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func TestGenerateKeyDefaults(t *testing.T) {
@@ -501,7 +504,7 @@ func TestEmittedKeysAreReadableByOpenSSL(t *testing.T) {
 	t.Parallel()
 	bin := requireOpenSSL(t)
 
-	for _, alg := range []Algorithm{AlgorithmRSA, AlgorithmECDSA, AlgorithmED25519} {
+	for _, alg := range []Algorithm{AlgorithmRSA, AlgorithmECDSA, AlgorithmED25519, AlgorithmMLDSA44, AlgorithmMLDSA65, AlgorithmMLDSA87} {
 		k, err := GenerateKey(KeyParams{Algorithm: alg})
 		if err != nil {
 			t.Fatalf("GenerateKey(%s): %v", alg, err)
@@ -520,6 +523,153 @@ func TestEmittedKeysAreReadableByOpenSSL(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("openssl pkey -check rejected the %s/%s key: %v\n%s", alg, label, err, out)
 			}
+		}
+	}
+}
+
+func TestGenerateKeyMLDSA(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		alg    Algorithm
+		params mldsa.Parameters
+	}{
+		{AlgorithmMLDSA44, mldsa.MLDSA44()},
+		{AlgorithmMLDSA65, mldsa.MLDSA65()},
+		{AlgorithmMLDSA87, mldsa.MLDSA87()},
+	} {
+		k, err := GenerateKey(KeyParams{Algorithm: tc.alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", tc.alg, err)
+		}
+		mldsaKey, ok := k.(*mldsa.PrivateKey)
+		if !ok {
+			t.Fatalf("GenerateKey(%s) returned %T, want *mldsa.PrivateKey", tc.alg, k)
+		}
+		if mldsaKey.PublicKey().Parameters() != tc.params {
+			t.Errorf("GenerateKey(%s) parameters = %v, want %v", tc.alg, mldsaKey.PublicKey().Parameters(), tc.params)
+		}
+		for _, bad := range []KeyParams{
+			{Algorithm: tc.alg, RSABits: 2048},
+			{Algorithm: tc.alg, ECDSACurve: "P256"},
+		} {
+			if _, err := GenerateKey(bad); err == nil {
+				t.Errorf("GenerateKey(%+v) returned nil error; want rejection of inapplicable parameters", bad)
+			}
+		}
+		if _, err := GenerateKey(KeyParams{Algorithm: tc.alg, RSABits: 2048}); err == nil || !strings.Contains(err.Error(), "rsa_bits is not valid for algorithm "+string(tc.alg)) {
+			t.Errorf("GenerateKey(%s with rsa_bits) error = %v, want message naming rsa_bits and the algorithm", tc.alg, err)
+		}
+	}
+}
+
+func TestDescribeKeyAndPublicKeyAlgorithmMLDSA(t *testing.T) {
+	t.Parallel()
+	for _, alg := range []Algorithm{AlgorithmMLDSA44, AlgorithmMLDSA65, AlgorithmMLDSA87} {
+		k, err := GenerateKey(KeyParams{Algorithm: alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", alg, err)
+		}
+		params, err := DescribeKey(k)
+		if err != nil {
+			t.Fatalf("DescribeKey(%s): %v", alg, err)
+		}
+		if params != (KeyParams{Algorithm: alg}) {
+			t.Errorf("DescribeKey(%s) = %+v, want Algorithm only", alg, params)
+		}
+		got, err := PublicKeyAlgorithm(PublicKeyOf(k))
+		if err != nil {
+			t.Fatalf("PublicKeyAlgorithm(%s): %v", alg, err)
+		}
+		if got != alg {
+			t.Errorf("PublicKeyAlgorithm(%s) = %q, want %q", alg, got, alg)
+		}
+		if _, err := PublicKeyAlgorithm(mldsa.MLDSA44()); err == nil {
+			t.Error("PublicKeyAlgorithm accepted an mldsa.Parameters value instead of erroring")
+		}
+	}
+}
+
+func TestMLDSAKeyEncodingRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		alg       Algorithm
+		sshPrefix string
+	}{
+		{AlgorithmMLDSA44, "ssh-mldsa-44 "},
+		{AlgorithmMLDSA65, "ssh-mldsa-65 "},
+		{AlgorithmMLDSA87, "ssh-mldsa-87 "},
+	} {
+		k, err := GenerateKey(KeyParams{Algorithm: tc.alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", tc.alg, err)
+		}
+
+		privPEM, err := EncodePrivateKeyPEM(k)
+		if err != nil {
+			t.Fatalf("EncodePrivateKeyPEM(%s): %v", tc.alg, err)
+		}
+		block, _ := pem.Decode(privPEM)
+		if block == nil || block.Type != "PRIVATE KEY" {
+			t.Fatalf("%s: native PEM block type = %v, want PRIVATE KEY", tc.alg, block)
+		}
+		pkcs8PEM, err := EncodePrivateKeyPKCS8PEM(k)
+		if err != nil {
+			t.Fatalf("EncodePrivateKeyPKCS8PEM(%s): %v", tc.alg, err)
+		}
+		if !bytes.Equal(privPEM, pkcs8PEM) {
+			t.Errorf("%s: native PEM differs from PKCS#8 PEM; ML-DSA has only the PKCS#8 encoding", tc.alg)
+		}
+		parsedKey, err := ParsePrivateKeyPEM(privPEM)
+		if err != nil {
+			t.Fatalf("ParsePrivateKeyPEM(%s): %v", tc.alg, err)
+		}
+		if !PublicKeysEqual(PublicKeyOf(parsedKey), PublicKeyOf(k)) {
+			t.Errorf("%s: private key did not survive the PEM round trip", tc.alg)
+		}
+
+		pubPEM, err := EncodePublicKeyPEM(PublicKeyOf(k))
+		if err != nil {
+			t.Fatalf("EncodePublicKeyPEM(%s): %v", tc.alg, err)
+		}
+		pub, err := ParsePublicKeyPEM(pubPEM)
+		if err != nil {
+			t.Fatalf("ParsePublicKeyPEM(%s): %v", tc.alg, err)
+		}
+		if !PublicKeysEqual(pub, PublicKeyOf(k)) {
+			t.Errorf("%s: public key did not survive the PEM round trip", tc.alg)
+		}
+
+		authorized, err := EncodePublicKeyOpenSSH(PublicKeyOf(k))
+		if err != nil {
+			t.Fatalf("EncodePublicKeyOpenSSH(%s): %v", tc.alg, err)
+		}
+		if !strings.HasPrefix(string(authorized), tc.sshPrefix) {
+			t.Errorf("%s: openssh output does not start with %q: %q", tc.alg, tc.sshPrefix, authorized)
+		}
+		sshPub, _, _, _, err := ssh.ParseAuthorizedKey(authorized)
+		if err != nil {
+			t.Fatalf("%s: ssh.ParseAuthorizedKey: %v", tc.alg, err)
+		}
+		if sshPub.Type() != strings.TrimSuffix(tc.sshPrefix, " ") {
+			t.Errorf("%s: parsed ssh key type = %q, want %q", tc.alg, sshPub.Type(), strings.TrimSuffix(tc.sshPrefix, " "))
+		}
+		fp, err := PublicKeyFingerprintSHA256(PublicKeyOf(k))
+		if err != nil {
+			t.Fatalf("PublicKeyFingerprintSHA256(%s): %v", tc.alg, err)
+		}
+		if fp != ssh.FingerprintSHA256(sshPub) {
+			t.Errorf("%s: fingerprint %q differs from ssh.FingerprintSHA256 %q", tc.alg, fp, ssh.FingerprintSHA256(sshPub))
+		}
+
+		other, err := GenerateKey(KeyParams{Algorithm: tc.alg})
+		if err != nil {
+			t.Fatalf("GenerateKey(%s): %v", tc.alg, err)
+		}
+		if !PublicKeysEqual(PublicKeyOf(k), PublicKeyOf(k)) {
+			t.Errorf("%s: PublicKeysEqual said a key differs from itself", tc.alg)
+		}
+		if PublicKeysEqual(PublicKeyOf(k), PublicKeyOf(other)) {
+			t.Errorf("%s: PublicKeysEqual matched two independently generated ML-DSA keys", tc.alg)
 		}
 	}
 }
