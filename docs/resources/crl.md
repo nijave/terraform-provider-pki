@@ -60,7 +60,7 @@ resource "kubernetes_secret" "crl" {
 
 - `early_regenerate` (String) How long before `next_update_time` the resource reports `ready_for_regeneration = true`, in the same duration syntax as `next_update`. Defaults to zero, which reduces the readiness check to "has the CRL expired". A clock-only signal: it does not by itself regenerate anything.
 - `revoked` (Block List) One revoked certificate, identified by serial number. Repeatable; order is significant for `revoked_at` stability (see that attribute). A duplicate serial — including the same value in a different surface form, so `"2001"` and `"0x2001"` collide — is rejected at apply. (see [below for nested schema](#nestedblock--revoked))
-- `signature_algorithm` (String) The signature algorithm, one of `ECDSA-SHA256`, `ECDSA-SHA384`, `ECDSA-SHA512`, `Ed25519`, `SHA256-RSA`, `SHA256-RSAPSS`, `SHA384-RSA`, `SHA384-RSAPSS`, `SHA512-RSA`, `SHA512-RSAPSS`. When omitted, the conventional algorithm for the **signing key** is chosen. The resolved name is written back to state.
+- `signature_algorithm` (String) The signature algorithm, one of `ECDSA-SHA256`, `ECDSA-SHA384`, `ECDSA-SHA512`, `Ed25519`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SHA256-RSA`, `SHA256-RSAPSS`, `SHA384-RSA`, `SHA384-RSAPSS`, `SHA512-RSA`, `SHA512-RSAPSS`. When omitted, the conventional algorithm for the **signing key** is chosen. The resolved name is written back to state.
 
 ### Read-Only
 

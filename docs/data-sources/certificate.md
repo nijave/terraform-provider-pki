@@ -68,7 +68,7 @@ output "ca_expires" {
 - `public_key_pem` (String) The certificate's public key, PKIX-encoded (`PUBLIC KEY`).
 - `san` (Attributes) The `subjectAltName` extension, decoded into its four GeneralName types. Null when the certificate carries no subjectAltName. (see [below for nested schema](#nestedatt--san))
 - `serial_number` (String) The certificate's serial number as lowercase hex with no `0x` prefix and no leading zeros. This is the certificate's serial, not the DN attribute of the same OID-prefixed name.
-- `signature_algorithm` (String) The signature algorithm the certificate carries, one of `ECDSA-SHA256`, `ECDSA-SHA384`, `ECDSA-SHA512`, `Ed25519`, `SHA256-RSA`, `SHA256-RSAPSS`, `SHA384-RSA`, `SHA384-RSAPSS`, `SHA512-RSA`, `SHA512-RSAPSS`.
+- `signature_algorithm` (String) The signature algorithm the certificate carries, one of `ECDSA-SHA256`, `ECDSA-SHA384`, `ECDSA-SHA512`, `Ed25519`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `SHA256-RSA`, `SHA256-RSAPSS`, `SHA384-RSA`, `SHA384-RSAPSS`, `SHA512-RSA`, `SHA512-RSAPSS`.
 - `subject` (Attributes List) The certificate's subject DN as a list of `{oid, value, string_type}` objects in declaration order — the only order a parser can report, because the DN's attribute order is part of its bytes. `string_type` is always populated, including for the `utf8` default. (see [below for nested schema](#nestedatt--subject))
 - `subject_key_id` (String) The `subjectKeyIdentifier` extension's key identifier, lowercase hex. Null when the certificate carries no subjectKeyIdentifier.
 - `version` (Number) The certificate's X.509 version: `1`, `2`, or `3`.
