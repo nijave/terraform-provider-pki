@@ -419,3 +419,66 @@ resource "pki_certificate_authority" "ca" {
 		}},
 	})
 }
+
+func TestAccCertificateAuthorityMLDSA(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		TerraformVersionChecks:   testAccVersionChecks,
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "pki_private_key" "ca" {
+  algorithm = "ML-DSA-65"
+}
+
+resource "pki_certificate_authority" "root" {
+  private_key_pem = pki_private_key.ca.private_key_pem
+  validity        = "87600h"
+  subject {
+    common_name = "ml-dsa-root"
+  }
+}
+
+data "pki_certificate" "decoded" {
+  content_pem = pki_certificate_authority.root.certificate_pem
+}
+`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("pki_certificate_authority.root",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("data.pki_certificate.decoded",
+					tfjsonpath.New("public_key_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("data.pki_certificate.decoded",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+			},
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+			},
+		}},
+	})
+}
+
+func TestAccCertificateAuthorityRejectsMLDSAParameterMismatch(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		TerraformVersionChecks:   testAccVersionChecks,
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "pki_private_key" "ca" {
+  algorithm = "ML-DSA-65"
+}
+
+resource "pki_certificate_authority" "root" {
+  private_key_pem     = pki_private_key.ca.private_key_pem
+  signature_algorithm = "ML-DSA-44"
+  validity            = "87600h"
+  subject { common_name = "ml-dsa-root" }
+}
+`,
+			// tofu wraps the diagnostic at a terminal column, so the phrase is
+			// matched with \s+ between its words; the wording itself is pinned.
+			ExpectError: regexp.MustCompile(`signature algorithm ML-DSA-44 requires a signing key of the same\s+ML-DSA\s+parameter set, but the signing key is ML-DSA-65`),
+		}},
+	})
+}

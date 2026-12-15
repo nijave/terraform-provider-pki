@@ -74,13 +74,13 @@ func (r *privateKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 			"algorithm": schema.StringAttribute{
 				Required: true,
 				Validators: []validator.String{
-					stringvalidator.OneOf("RSA", "ECDSA", "ED25519"),
+					stringvalidator.OneOf("RSA", "ECDSA", "ED25519", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"),
 				},
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
 				},
-				MarkdownDescription: "The key algorithm: one of `RSA`, `ECDSA`, or `ED25519`. Changing " +
-					"this value replaces the key.",
+				MarkdownDescription: "The key algorithm: one of `RSA`, `ECDSA`, `ED25519`, `ML-DSA-44`, " +
+					"`ML-DSA-65`, or `ML-DSA-87`. Changing this value replaces the key.",
 			},
 			"rsa_bits": schema.Int64Attribute{
 				Optional: true,
@@ -118,7 +118,8 @@ func (r *privateKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				},
 				MarkdownDescription: "The private key in its algorithm's conventional legacy PEM " +
 					"encoding: PKCS#1 (`RSA PRIVATE KEY`) for RSA, SEC1 (`EC PRIVATE KEY`) for ECDSA, " +
-					"or PKCS#8 (`PRIVATE KEY`) for Ed25519, which has no legacy encoding of its own.",
+					"or PKCS#8 (`PRIVATE KEY`) for Ed25519 and ML-DSA, which have no legacy encoding " +
+					"of their own.",
 			},
 			"private_key_pem_pkcs8": schema.StringAttribute{
 				Computed:  true,

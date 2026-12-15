@@ -29,7 +29,7 @@ resource "pki_private_key" "ca" {
 
 ### Required
 
-- `algorithm` (String) The key algorithm: one of `RSA`, `ECDSA`, or `ED25519`. Changing this value replaces the key.
+- `algorithm` (String) The key algorithm: one of `RSA`, `ECDSA`, `ED25519`, `ML-DSA-44`, `ML-DSA-65`, or `ML-DSA-87`. Changing this value replaces the key.
 
 ### Optional
 
@@ -39,7 +39,7 @@ resource "pki_private_key" "ca" {
 ### Read-Only
 
 - `id` (String) Set to `public_key_fingerprint_sha256`.
-- `private_key_pem` (String, Sensitive) The private key in its algorithm's conventional legacy PEM encoding: PKCS#1 (`RSA PRIVATE KEY`) for RSA, SEC1 (`EC PRIVATE KEY`) for ECDSA, or PKCS#8 (`PRIVATE KEY`) for Ed25519, which has no legacy encoding of its own.
+- `private_key_pem` (String, Sensitive) The private key in its algorithm's conventional legacy PEM encoding: PKCS#1 (`RSA PRIVATE KEY`) for RSA, SEC1 (`EC PRIVATE KEY`) for ECDSA, or PKCS#8 (`PRIVATE KEY`) for Ed25519 and ML-DSA, which have no legacy encoding of their own.
 - `private_key_pem_pkcs8` (String, Sensitive) The private key encoded as PKCS#8 (`PRIVATE KEY`), regardless of algorithm.
 - `public_key_fingerprint_sha256` (String) The public key's OpenSSH SHA256 fingerprint, `SHA256:` followed by the unpadded standard base64 of the SHA-256 hash of the SSH wire-format key. Matches `hashicorp/tls` exactly.
 - `public_key_openssh` (String) The public key in OpenSSH `authorized_keys` form.

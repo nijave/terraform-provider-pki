@@ -204,3 +204,37 @@ resource "pki_cert_request" "test" {
 		}},
 	})
 }
+
+func TestAccCertRequestMLDSA(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		TerraformVersionChecks:   testAccVersionChecks,
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "pki_private_key" "test" {
+  algorithm = "ML-DSA-65"
+}
+
+resource "pki_cert_request" "test" {
+  private_key_pem = pki_private_key.test.private_key_pem
+  subject { common_name = "ml-dsa-csr" }
+}
+
+data "pki_cert_request" "test" {
+  content_pem = pki_cert_request.test.cert_request_pem
+}
+`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("pki_cert_request.test",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("data.pki_cert_request.test",
+					tfjsonpath.New("public_key_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("data.pki_cert_request.test",
+					tfjsonpath.New("signature_algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("data.pki_cert_request.test",
+					tfjsonpath.New("signature_valid"), knownvalue.Bool(true)),
+			},
+		}},
+	})
+}

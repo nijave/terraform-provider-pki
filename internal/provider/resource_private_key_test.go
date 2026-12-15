@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -157,6 +158,22 @@ func TestAccPrivateKeyRejectsInvalidConfig(t *testing.T) {
 			expect: regexp.MustCompile(`(?s)Unable to generate private key.*` +
 				`rsa_bits  = 2048.*rsa_bits is not valid for algorithm ED25519`),
 		},
+		"bits on mldsa": {
+			config: `resource "pki_private_key" "test" {
+  algorithm = "ML-DSA-65"
+  rsa_bits  = 2048
+}`,
+			expect: regexp.MustCompile(`(?s)Unable to generate private key.*` +
+				`rsa_bits  = 2048.*rsa_bits is not valid for algorithm ML-DSA-65`),
+		},
+		"curve on mldsa": {
+			config: `resource "pki_private_key" "test" {
+  algorithm   = "ML-DSA-65"
+  ecdsa_curve = "P256"
+}`,
+			expect: regexp.MustCompile(`(?s)Unable to generate private key.*` +
+				`ecdsa_curve = "P256".*ecdsa_curve is not valid for algorithm ML-DSA-65`),
+		},
 	} {
 		t.Run(label, func(t *testing.T) {
 			resource.Test(t, resource.TestCase{
@@ -258,5 +275,102 @@ func TestAccPrivateKeyImportRejectsBadID(t *testing.T) {
 			ImportStateId: "/tmp/no-scheme.key",
 			ExpectError:   regexp.MustCompile(`(?s)file://`),
 		}},
+	})
+}
+
+func TestAccPrivateKeyMLDSA(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		TerraformVersionChecks:   testAccVersionChecks,
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+resource "pki_private_key" "m44" { algorithm = "ML-DSA-44" }
+resource "pki_private_key" "m65" { algorithm = "ML-DSA-65" }
+resource "pki_private_key" "m87" { algorithm = "ML-DSA-87" }
+`,
+			ConfigStateChecks: []statecheck.StateCheck{
+				statecheck.ExpectKnownValue("pki_private_key.m44", tfjsonpath.New("algorithm"), knownvalue.StringExact("ML-DSA-44")),
+				statecheck.ExpectKnownValue("pki_private_key.m44", tfjsonpath.New("private_key_pem"),
+					knownvalue.StringRegexp(regexp.MustCompile(`^-----BEGIN PRIVATE KEY-----`))),
+				statecheck.ExpectKnownValue("pki_private_key.m44", tfjsonpath.New("public_key_openssh"),
+					knownvalue.StringRegexp(regexp.MustCompile(`^ssh-mldsa-44 `))),
+				statecheck.ExpectKnownValue("pki_private_key.m65", tfjsonpath.New("algorithm"), knownvalue.StringExact("ML-DSA-65")),
+				statecheck.ExpectKnownValue("pki_private_key.m65", tfjsonpath.New("public_key_openssh"),
+					knownvalue.StringRegexp(regexp.MustCompile(`^ssh-mldsa-65 `))),
+				statecheck.ExpectKnownValue("pki_private_key.m65", tfjsonpath.New("public_key_fingerprint_sha256"),
+					knownvalue.StringRegexp(regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`))),
+				statecheck.ExpectKnownValue("pki_private_key.m87", tfjsonpath.New("algorithm"), knownvalue.StringExact("ML-DSA-87")),
+				statecheck.ExpectKnownValue("pki_private_key.m87", tfjsonpath.New("public_key_openssh"),
+					knownvalue.StringRegexp(regexp.MustCompile(`^ssh-mldsa-87 `))),
+				statecheck.ExpectKnownValue("pki_private_key.m65", tfjsonpath.New("rsa_bits"), knownvalue.Null()),
+				statecheck.ExpectKnownValue("pki_private_key.m65", tfjsonpath.New("ecdsa_curve"), knownvalue.Null()),
+				statecheck.ExpectSensitiveValue("pki_private_key.m65", tfjsonpath.New("private_key_pem")),
+			},
+			ConfigPlanChecks: resource.ConfigPlanChecks{
+				PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+			},
+		}},
+	})
+}
+
+func TestAccPrivateKeyImportMLDSA(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "mldsa65.key")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:               func() { testAccPreCheck(t) },
+		TerraformVersionChecks: testAccVersionChecks,
+		Steps: []resource.TestStep{
+			{
+				Config: fmt.Sprintf(`
+resource "pki_private_key" "origin" {
+  algorithm = "ML-DSA-65"
+}
+
+resource "local_sensitive_file" "key" {
+  filename        = %q
+  content         = pki_private_key.origin.private_key_pem
+  file_permission = "0600"
+}
+`, keyPath),
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				ExternalProviders: map[string]resource.ExternalProvider{
+					"local": {Source: "hashicorp/local"},
+				},
+			},
+			{
+				Config: `resource "pki_private_key" "imported" {
+  algorithm = "ML-DSA-65"
+}`,
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				ResourceName:             "pki_private_key.imported",
+				ImportState:              true,
+				ImportStateId:            "file://" + keyPath,
+				ImportStateVerify:        false,
+				ImportStateCheck: func(states []*terraform.InstanceState) error {
+					if len(states) != 1 {
+						return fmt.Errorf("expected 1 imported instance, got %d", len(states))
+					}
+					attrs := states[0].Attributes
+					if attrs["algorithm"] != "ML-DSA-65" {
+						return fmt.Errorf("algorithm = %q, want ML-DSA-65", attrs["algorithm"])
+					}
+					if v := attrs["rsa_bits"]; v != "" && v != "null" {
+						return fmt.Errorf("rsa_bits = %q, want null for an ML-DSA key", v)
+					}
+					if v := attrs["ecdsa_curve"]; v != "" && v != "null" {
+						return fmt.Errorf("ecdsa_curve = %q, want null for an ML-DSA key", v)
+					}
+					if !strings.HasPrefix(attrs["public_key_openssh"], "ssh-mldsa-65 ") {
+						return fmt.Errorf("public_key_openssh = %q, want ssh-mldsa-65 prefix", attrs["public_key_openssh"])
+					}
+					if attrs["public_key_fingerprint_sha256"] == "" {
+						return fmt.Errorf("public_key_fingerprint_sha256 is empty after import")
+					}
+					return nil
+				},
+			},
+		},
 	})
 }

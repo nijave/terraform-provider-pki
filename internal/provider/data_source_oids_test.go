@@ -45,6 +45,12 @@ func TestAccDataSourceOIDs(t *testing.T) {
 				statecheck.ExpectKnownValue("data.pki_oids.std",
 					tfjsonpath.New("key_usages").AtMapKey("by_name").AtMapKey("crlSign"),
 					knownvalue.StringExact("6")),
+				statecheck.ExpectKnownValue("data.pki_oids.std",
+					tfjsonpath.New("signature_algorithms").AtMapKey("by_name").AtMapKey("ML-DSA-65"),
+					knownvalue.StringExact("2.16.840.1.101.3.4.3.18")),
+				statecheck.ExpectKnownValue("data.pki_oids.std",
+					tfjsonpath.New("signature_algorithms").AtMapKey("by_oid").AtMapKey("2.16.840.1.101.3.4.3.19"),
+					knownvalue.StringExact("ML-DSA-87")),
 			},
 		}},
 	})
