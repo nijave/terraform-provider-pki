@@ -7,7 +7,7 @@ No `openssl` binary, `cfssl` binary, CA endpoint, or provider credentials are re
 ## What you can manage
 
 - **CA hierarchy** — create self-signed roots and intermediates with path-length limits, name constraints, custom distinguished-name OIDs, and explicit extension criticality.
-- **Keys and CSRs** — generate RSA, ECDSA, or Ed25519 private keys and create certificate signing requests with rich subjects and SANs.
+- **Keys and CSRs** — generate RSA, ECDSA, Ed25519, or ML-DSA (ML-DSA-44, ML-DSA-65, ML-DSA-87) private keys and create certificate signing requests with rich subjects and SANs.
 - **Certificates** — issue leaf certificates from a CSR or inline public key, control validity and serial numbers, and rotate them with early-renewal windows.
 - **Revocation** — issue CRLs with monotonic CRL numbers, validity windows, and RFC 5280 revocation reasons.
 - **Distribution formats** — package certificates and keys as PEM, DER, PKCS#7, PKCS#12, or JKS bundles.
@@ -65,23 +65,22 @@ The [provider documentation](docs/index.md) lists all resources, data sources, a
 
 ## Post-quantum readiness
 
-The provider currently supports classical algorithms only: RSA, ECDSA, and
-Ed25519. It has no post-quantum key or signature support yet.
+ML-DSA (FIPS 204 / RFC 9881) is supported for all three parameter sets
+(ML-DSA-44, ML-DSA-65, ML-DSA-87): key generation and import, certificates,
+CSRs, CRLs, OpenSSH public-key and fingerprint output, and the PKCS#7,
+PKCS#12, and JKS bundle formats.
 
-Gaps and roadmap:
+Still unsupported:
 
-- **ML-DSA (FIPS 204 / RFC 9881)** — keys, certificates, CSRs, and CRLs for
-  ML-DSA-44/65/87. Go 1.27 added `crypto/mldsa` and ML-DSA support in
-  `crypto/x509`, which unblocks this work.
-- **ML-DSA OpenSSH output** — public-key and fingerprint formats for ML-DSA keys.
-- **Bundle interoperability** — PKCS#12, JKS, and PKCS#7 output verified for
-  post-quantum keys.
 - **SLH-DSA (FIPS 205 / RFC 9909)** — not supported by Go's `crypto/x509`;
   requires separate implementation work.
 - **Composite ML-DSA (RFC 10073)** — not supported by Go's `crypto/x509`;
   requires separate implementation work.
 - **ML-KEM** — out of scope: it is a key-establishment mechanism, not a
   certificate key type.
+
+ML-DSA relies on Go's `crypto/mldsa`, which is unavailable when building with
+the FIPS 140-3 Go Cryptographic Module v1.0.0 (available from v1.26.0 or later).
 
 Motivation: NIST IR 8547 deprecates quantum-vulnerable algorithms (RSA, ECDSA,
 EdDSA, DH) after 2030 and disallows them under NIST standards after 2035.
