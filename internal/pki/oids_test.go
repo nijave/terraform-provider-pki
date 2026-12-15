@@ -5,6 +5,7 @@ package pki
 import (
 	"crypto/x509"
 	"encoding/asn1"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -348,6 +349,51 @@ func TestSignatureAlgorithmNames(t *testing.T) {
 // package's table is all digits, so the two sets cannot intersect. If a future
 // Go release changes that fallback, or the table gains a numeric-looking key,
 // this test says so rather than letting a refused algorithm through.
+func TestSignatureAlgorithmMLDSA(t *testing.T) {
+	t.Parallel()
+	want := map[string]struct {
+		oid string
+		alg x509.SignatureAlgorithm
+	}{
+		"ML-DSA-44": {"2.16.840.1.101.3.4.3.17", x509.MLDSA44},
+		"ML-DSA-65": {"2.16.840.1.101.3.4.3.18", x509.MLDSA65},
+		"ML-DSA-87": {"2.16.840.1.101.3.4.3.19", x509.MLDSA87},
+	}
+
+	var sigs Table
+	for _, tbl := range Tables() {
+		if tbl.Name == "signature_algorithms" {
+			sigs = tbl
+		}
+	}
+
+	for name, tc := range want {
+		alg, err := SignatureAlgorithmByName(name)
+		if err != nil {
+			t.Fatalf("SignatureAlgorithmByName(%q): %v", name, err)
+		}
+		if alg != tc.alg {
+			t.Errorf("SignatureAlgorithmByName(%q) = %v, want %v", name, alg, tc.alg)
+		}
+		gotName, err := SignatureAlgorithmName(tc.alg)
+		if err != nil {
+			t.Fatalf("SignatureAlgorithmName(%v): %v", tc.alg, err)
+		}
+		if gotName != name {
+			t.Errorf("SignatureAlgorithmName(%v) = %q, want %q", tc.alg, gotName, name)
+		}
+		if oid := sigs.ByName[name]; oid != tc.oid {
+			t.Errorf("signature_algorithms.by_name[%q] = %q, want %q", name, oid, tc.oid)
+		}
+		if back := sigs.ByOID[tc.oid]; back != name {
+			t.Errorf("signature_algorithms.by_oid[%q] = %q, want %q", tc.oid, back, name)
+		}
+		if !slices.Contains(SignatureAlgorithmNames(), name) {
+			t.Errorf("SignatureAlgorithmNames() does not include %q", name)
+		}
+	}
+}
+
 func TestSignatureAlgorithmNameRejectsUnsupported(t *testing.T) {
 	t.Parallel()
 	for _, a := range []x509.SignatureAlgorithm{

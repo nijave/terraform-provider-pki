@@ -421,3 +421,60 @@ func TestCRLIsReadableByOpenSSL(t *testing.T) {
 	}
 	_ = x509.RevocationList{} // keep the x509 import honest if assertions change
 }
+
+func TestCreateCRLWithMLDSACA(t *testing.T) {
+	t.Parallel()
+	caKey, err := GenerateKey(KeyParams{Algorithm: AlgorithmMLDSA65})
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	serial, err := RandomSerial()
+	if err != nil {
+		t.Fatalf("RandomSerial: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	caPEM, err := CreateCertificate(CertTemplate{
+		Subject:          NamedSubject{CommonName: "ml-dsa-ca"}.Expand(),
+		Serial:           serial,
+		NotBefore:        now.Add(-time.Hour),
+		NotAfter:         now.Add(24 * time.Hour),
+		BasicConstraints: &BasicConstraints{CA: true, Critical: true},
+		KeyUsage:         DefaultCAKeyUsagePtr(),
+	}, PublicKeyOf(caKey), nil, caKey)
+	if err != nil {
+		t.Fatalf("CreateCertificate: %v", err)
+	}
+	ca, err := ParseCertificatePEM(caPEM)
+	if err != nil {
+		t.Fatalf("ParseCertificatePEM: %v", err)
+	}
+
+	for _, requested := range []x509.SignatureAlgorithm{x509.UnknownSignatureAlgorithm, x509.MLDSA65} {
+		crlPEM, err := CreateCRL(CRLTemplate{
+			Number:             big.NewInt(1),
+			ThisUpdate:         now.Add(-time.Minute),
+			NextUpdate:         now.Add(time.Hour),
+			Revoked:            []RevokedCert{{Serial: big.NewInt(0x2001), RevokedAt: now, Reason: "keyCompromise"}},
+			SignatureAlgorithm: requested,
+		}, ca, caKey)
+		if err != nil {
+			t.Fatalf("CreateCRL(%v): %v", requested, err)
+		}
+		crl, err := ParseCRLPEM(crlPEM)
+		if err != nil {
+			t.Fatalf("ParseCRLPEM: %v", err)
+		}
+		if crl.SignatureAlgorithm != x509.MLDSA65 {
+			t.Errorf("CRL signature algorithm = %v, want ML-DSA-65", crl.SignatureAlgorithm)
+		}
+		if err := crl.CheckSignatureFrom(ca); err != nil {
+			t.Errorf("ML-DSA CRL does not verify against its CA: %v", err)
+		}
+		if len(crl.RevokedCertificateEntries) != 1 || crl.RevokedCertificateEntries[0].SerialNumber.Cmp(big.NewInt(0x2001)) != 0 {
+			t.Errorf("CRL revoked entries = %+v, want serial 0x2001", crl.RevokedCertificateEntries)
+		}
+		if text := opensslCRLText(t, crlPEM); !strings.Contains(text, "Signature Algorithm: ML-DSA-65") {
+			t.Errorf("openssl crl -text does not report ML-DSA-65:\n%s", text)
+		}
+	}
+}

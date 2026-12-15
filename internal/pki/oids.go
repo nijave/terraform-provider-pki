@@ -137,6 +137,9 @@ var signatureAlgorithms = map[string]string{
 	"ECDSA-SHA384":  "1.2.840.10045.4.3.3",
 	"ECDSA-SHA512":  "1.2.840.10045.4.3.4",
 	"Ed25519":       "1.3.101.112",
+	"ML-DSA-44":     "2.16.840.1.101.3.4.3.17",
+	"ML-DSA-65":     "2.16.840.1.101.3.4.3.18",
+	"ML-DSA-87":     "2.16.840.1.101.3.4.3.19",
 }
 
 // signatureAlgorithmValues maps the table's names to the typed
@@ -155,6 +158,9 @@ var signatureAlgorithmValues = map[string]x509.SignatureAlgorithm{
 	"ECDSA-SHA384":  x509.ECDSAWithSHA384,
 	"ECDSA-SHA512":  x509.ECDSAWithSHA512,
 	"Ed25519":       x509.PureEd25519,
+	"ML-DSA-44":     x509.MLDSA44,
+	"ML-DSA-65":     x509.MLDSA65,
+	"ML-DSA-87":     x509.MLDSA87,
 }
 
 func copyMap(m map[string]string) map[string]string {
