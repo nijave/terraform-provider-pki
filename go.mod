@@ -8,7 +8,7 @@ require (
 	github.com/hashicorp/terraform-plugin-go v0.31.0
 	github.com/hashicorp/terraform-plugin-testing v1.16.0
 	github.com/pavlo-v-chernykh/keystore-go/v4 v4.6.0
-	github.com/smallstep/pkcs7 v0.2.3
+	github.com/smallstep/pkcs7 v0.3.0
 	golang.org/x/crypto v0.61.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
