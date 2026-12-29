@@ -120,11 +120,10 @@ func (r *bundleResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"friendly_name": schema.StringAttribute{
 				Optional: true,
 				MarkdownDescription: "An alias for the certificate entry. Honored for `jks` (as the " +
-					"keystore alias) and for keyless `pkcs12` truststores (as the trust-anchor alias). " +
-					"**Has no effect on a keyed `pkcs12` bundle** — `go-pkcs12` v0.7.3 sets only the " +
-					"`localKeyId` attribute on a keyed entry and exposes no way to add a `friendlyName`, " +
-					"so Java synthesizes the alias instead. This is an accepted limitation of the " +
-					"underlying library, not a bug in this provider.",
+					"keystore alias), for keyless `pkcs12` truststores (as the trust-anchor alias), and " +
+					"for keyed `pkcs12` bundles (as the `friendlyName` attribute on the private key and " +
+					"end-entity certificate bags, which Java reads as the keystore alias). Chain " +
+					"certificates in a `pkcs12` bundle do not get the alias.",
 			},
 			"pkcs12_encoding": schema.StringAttribute{
 				Optional: true,

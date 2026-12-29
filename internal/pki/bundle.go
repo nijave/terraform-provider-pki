@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	pkcs12 "github.com/nijave/terraform-provider-pki/internal/pkcs12"
 	keystore "github.com/pavlo-v-chernykh/keystore-go/v4"
 	"github.com/smallstep/pkcs7"
-	pkcs12 "software.sslmate.com/src/go-pkcs12"
 )
 
 // Format names an output encoding for a certificate bundle.
@@ -347,11 +347,17 @@ func encodePKCS12(in BundleInput) ([]byte, error) {
 	// go-pkcs12 accepts a crypto.Signer for RSA, ECDSA, Ed25519, and ML-DSA
 	// alike, so there is no PKCS#8 conversion here. That is only the jks path.
 	//
-	// FriendlyName is not applied on this branch. go-pkcs12 v0.7.3's
-	// Encoder.Encode sets only the localKeyId attribute and exposes no way to
-	// add a friendlyName, so Java synthesizes the alias instead. jks honours
-	// FriendlyName, and so does the truststore path below.
-	out, err := encoder.Encode(in.PrivateKey, in.Certificate, in.Chain, in.Password)
+	// The vendored go-pkcs12 fork's EncodeWithFriendlyName adds a PKCS#9
+	// friendlyName attribute to the key and end-entity certificate bags;
+	// upstream Encode sets only localKeyId. jks honours FriendlyName, and so
+	// does the truststore path below.
+	var out []byte
+	var err error
+	if in.FriendlyName != "" {
+		out, err = encoder.EncodeWithFriendlyName(in.PrivateKey, in.Certificate, in.Chain, in.Password, in.FriendlyName)
+	} else {
+		out, err = encoder.Encode(in.PrivateKey, in.Certificate, in.Chain, in.Password)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("building pkcs12 keystore: %w", err)
 	}

@@ -205,6 +205,12 @@ func TestEveryGoFileHasTheSPDXHeader(t *testing.T) {
 		".claude":      true,
 		".superpowers": true,
 	}
+	// Vendored, BSD-licensed go-pkcs12 code: it keeps its upstream BSD
+	// copyright headers and LICENSE, so stamping it GPL here would mislabel
+	// it. See internal/pkcs12/README.md.
+	skipPaths := map[string]bool{
+		filepath.Join(root, "internal", "pkcs12"): true,
+	}
 
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -212,7 +218,7 @@ func TestEveryGoFileHasTheSPDXHeader(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			if skipDirs[d.Name()] || skipPaths[path] {
 				return filepath.SkipDir
 			}
 			return nil

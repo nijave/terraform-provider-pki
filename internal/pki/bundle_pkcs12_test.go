@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	pkcs12 "software.sslmate.com/src/go-pkcs12"
+	pkcs12 "github.com/nijave/terraform-provider-pki/internal/pkcs12"
 )
 
 const testPassword = "password" // matches engine.py's default p12_password
@@ -362,15 +362,11 @@ func TestEncodePKCS12FriendlyName(t *testing.T) {
 	t.Parallel()
 	leaf, key, ca := testLeaf(t)
 
-	// With a key, FriendlyName cannot become the keystore alias: go-pkcs12
-	// v0.7.3's Encoder.Encode sets only the localKeyId attribute and offers no
-	// way to add a friendlyName, so Java synthesizes the alias "1". Only
-	// EncodeTrustStoreEntries, used by the keyless path below, carries names.
-	//
-	// This assertion is deliberately negative so it fails loudly if go-pkcs12
-	// ever gains friendlyName support on Encode: when it does, honour
-	// FriendlyName in encodePKCS12's keystore branch and flip this back to
-	// asserting the alias is present.
+	// With a key, FriendlyName becomes the keystore alias: encodePKCS12 uses
+	// the vendored fork's EncodeWithFriendlyName, which adds the PKCS#9
+	// friendlyName attribute to the private key bag and the end-entity
+	// certificate bag. Upstream go-pkcs12's Encoder.Encode sets only
+	// localKeyId, so Java would synthesize the alias "1" instead.
 	out, err := EncodeBundle(BundleInput{
 		Format: FormatPKCS12, Certificate: leaf, PrivateKey: key,
 		Password: testPassword, FriendlyName: "nick-ipad",
@@ -378,13 +374,30 @@ func TestEncodePKCS12FriendlyName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeBundle: %v", err)
 	}
+	blocks, err := pkcs12.ToPEM(out, testPassword)
+	if err != nil {
+		t.Fatalf("ToPEM: %v", err)
+	}
+	namedTypes := make(map[string]bool)
+	for _, block := range blocks {
+		if got := block.Headers["friendlyName"]; got != "nick-ipad" {
+			t.Errorf("%s block friendlyName = %q, want \"nick-ipad\"; the key and leaf cert bags must carry the alias", block.Type, got)
+			continue
+		}
+		namedTypes[block.Type] = true
+	}
+	for _, blockType := range []string{"CERTIFICATE", "PRIVATE KEY"} {
+		if !namedTypes[blockType] {
+			t.Errorf("no %s block carries the friendlyName nick-ipad", blockType)
+		}
+	}
 	if requireKeytool(t, false) != "" {
 		text := keytoolList(t, out, testPassword)
 		if !strings.Contains(text, "PrivateKeyEntry") {
 			t.Errorf("keytool -list does not show a PrivateKeyEntry:\n%s", text)
 		}
-		if strings.Contains(strings.ToLower(text), "nick-ipad") {
-			t.Errorf("keytool -list shows the alias nick-ipad; go-pkcs12 gained friendlyName support on Encode, so encodePKCS12 should now use it:\n%s", text)
+		if !strings.Contains(strings.ToLower(text), "nick-ipad") {
+			t.Errorf("keytool -list does not show the alias nick-ipad; Java reads the friendlyName attribute as the alias:\n%s", text)
 		}
 	}
 

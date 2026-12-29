@@ -16,7 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
-	pkcs12 "software.sslmate.com/src/go-pkcs12"
+	pkcs12 "github.com/nijave/terraform-provider-pki/internal/pkcs12"
 )
 
 // testAccBundleBase issues a leaf under a root, which every bundle test needs.
