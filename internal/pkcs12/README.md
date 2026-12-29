@@ -11,8 +11,8 @@ adds a PKCS#9 `friendlyName` attribute (OID 1.2.840.113549.1.9.20, BMPString)
 to the end-entity certificate bag and the private key bag when a non-empty
 name is given. Upstream `Encoder.Encode` sets only the `localKeyId` attribute,
 so Java synthesizes the keystore alias and ignores a requested name. Upstream
-refusal to change `Encode`'s signature (SSLMate/go-pkcs12#69) is why this is
-kept as a fork rather than an upstream call.
+has not added friendlyName support to `Encode` (SSLMate/go-pkcs12#34), which
+is why this is kept as a fork rather than an upstream call.
 
 `Encode` itself is unchanged from upstream when no friendly name is passed,
 and all other files are unmodified apart from the module path in
